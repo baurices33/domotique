@@ -1,0 +1,20 @@
+ref,qte,designation,reference_fabricant,prix_unitaire_eur_indicatif,fournisseur_conseille,cote
+U1,1,ESP32 Ethernet PoE isolé,Olimex ESP32-POE-ISO,28,DigiKey/TME/Olimex,TBTS
+U2-U17,16,Optotriac zéro de tension 400V (variante VDE),onsemi MOC3041M,0.8,Mouser/LCSC (origine garantie),230V/TBTS
+U18-U19,2,Expander I2C 16 E/S,Microchip MCP23017-E/SO,1.2,LCSC,TBTS
+U20-U21,2,Réseau Darlington 8 voies,TI ULN2803A,0.5,LCSC,TBTS
+U22,1,Capteur T/HR boîtier,Sensirion SHT40,4,Mouser,TBTS
+U23,1,RTC + pile,DS3231 module + CR2032,3,AliExpress,TBTS
+U24,1,Buffer 3.3V->5V,74AHCT1G125,0.3,LCSC,TBTS
+D1-D16,16,Diode 1A 1000V,S1M ou 1N4007,0.03,LCSC,230V
+LED1-8,8,LED RGB adressable,WS2812B,0.1,LCSC,TBTS
+F0,1,Fusible général 1A T 5x20 + porte-fusible,Littelfuse,1.5,Mouser/TME,230V
+F1-F8,8,Fusible 250mA T,Littelfuse TR5 372 ou 0451,0.6,Mouser,230V
+RV1,1,Varistance 275VAC 14mm,TDK B72214S0271K101,0.6,Mouser,230V
+R1-R16,16,Résistance LED opto 270R 0805,-,0.01,LCSC,TBTS
+R17-R24,8,Résistance série FP 220R 1W (option),-,0.1,LCSC,230V
+SW1-8,8,Bouton poussoir 6mm,-,0.1,LCSC,TBTS
+J1-J6,6,Bornier débrochable 5.08mm + embase,Phoenix MSTB 2.5/x-ST-5.08,2.5,TME,230V
+PCB,5,PCB 2 couches FR4 1.6mm,JLCPCB/PCBWay,5,JLCPCB,-
+BOX,1,Boîtier modulaire rail DIN 9 modules,Camdenboss CNMB/9 ou équivalent,18,TME,-
+QF1,1,Disjoncteur 2A courbe C (marque du tableau),-,12,Distributeur électrique,230V

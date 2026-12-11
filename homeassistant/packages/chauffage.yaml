@@ -1,0 +1,301 @@
+# =============================================================================
+# Package chauffage : modes de la maison, programmation, anticipation
+#
+# Prérequis :
+#  - ESP-Pilot-8 intégré (switch.esp_pilot_8_zone_N_..._chauffe)
+#  - 8 thermostats Versatile Thermostat (HACS) de type over_switch, créés dans l'UI :
+#      Sous-jacent       : switch.esp_pilot_8_zone_N_<piece>_chauffe
+#      Capteur T°        : sensor.<capteur BTHome de la pièce>
+#      T° extérieure     : sensor.temperature_exterieure (météo locale ou sonde)
+#      Algorithme        : TPI, cycle 5 min (coef_int 0,6 / coef_ext 0,01 au départ, ou Auto-TPI)
+#      Presets (°C)      : frost 7 · eco 17 · comfort 19,5 · boost 21 (à ajuster par pièce)
+#      Fenêtre           : capteur d'ouverture OU détection automatique (pente)
+#      Présence          : binary_sensor.presence_maison (défini ci-dessous)
+#      Délestage         : puissance = sensor.linky_puissance_apparente,
+#                          max = input_number.puissance_max_delestage
+#      Puissance radiat. : puissance nominale (W) → énergie ESTIMÉE par VTherm
+#      Sécurité          : délai 60 min sans mesure → taux de marche 0,1
+#  - Thermostat du radiateur réglé HAUT (≈ 23-24 °C) : il devient limiteur de sécurité.
+#
+# Adapter les noms d'entités dans `variables` / la liste `thermostats`.
+# =============================================================================
+
+input_select:
+  mode_maison:
+    name: Mode maison
+    icon: mdi:home-thermometer
+    options:
+      - Auto            # programmation horaire par pièce
+      - Confort         # tout en confort
+      - Eco
+      - Nuit
+      - Absence         # absence courte (journée)
+      - Vacances        # hors-gel jusqu'à la date de retour, relance anticipée
+    initial: Auto
+
+input_datetime:
+  vacances_retour:
+    name: Retour de vacances
+    has_date: true
+    has_time: true
+
+input_number:
+  puissance_max_delestage:
+    name: Puissance max avant délestage
+    min: 3000
+    max: 12000
+    step: 100
+    unit_of_measurement: VA
+    icon: mdi:flash-alert
+    # Régler sur ≈ 90 % de la puissance souscrite (ex. 9 kVA → 8100 VA)
+  vitesse_chauffe_defaut:
+    name: Vitesse de chauffe par défaut
+    min: 0.3
+    max: 4
+    step: 0.1
+    unit_of_measurement: "°C/h"
+    initial: 1.5
+
+# --- Programmation hebdomadaire (helpers « schedule » natifs, éditables dans l'UI)
+# Une plage « on » = Confort, hors plage = Eco. Un schedule par zone ou par groupe.
+schedule:
+  prog_pieces_vie:
+    name: Programme pièces de vie
+    monday:    [{ from: "06:30:00", to: "08:30:00" }, { from: "17:30:00", to: "22:30:00" }]
+    tuesday:   [{ from: "06:30:00", to: "08:30:00" }, { from: "17:30:00", to: "22:30:00" }]
+    wednesday: [{ from: "06:30:00", to: "08:30:00" }, { from: "12:00:00", to: "22:30:00" }]
+    thursday:  [{ from: "06:30:00", to: "08:30:00" }, { from: "17:30:00", to: "22:30:00" }]
+    friday:    [{ from: "06:30:00", to: "08:30:00" }, { from: "17:30:00", to: "23:00:00" }]
+    saturday:  [{ from: "08:00:00", to: "23:00:00" }]
+    sunday:    [{ from: "08:00:00", to: "22:30:00" }]
+  prog_chambres:
+    name: Programme chambres
+    monday:    [{ from: "06:00:00", to: "07:30:00" }, { from: "20:30:00", to: "22:00:00" }]
+    tuesday:   [{ from: "06:00:00", to: "07:30:00" }, { from: "20:30:00", to: "22:00:00" }]
+    wednesday: [{ from: "06:00:00", to: "07:30:00" }, { from: "20:30:00", to: "22:00:00" }]
+    thursday:  [{ from: "06:00:00", to: "07:30:00" }, { from: "20:30:00", to: "22:00:00" }]
+    friday:    [{ from: "06:00:00", to: "07:30:00" }, { from: "20:30:00", to: "22:30:00" }]
+    saturday:  [{ from: "08:00:00", to: "09:30:00" }, { from: "20:30:00", to: "22:30:00" }]
+    sunday:    [{ from: "08:00:00", to: "09:30:00" }, { from: "20:30:00", to: "22:00:00" }]
+  prog_sdb:
+    name: Programme salle de bain
+    monday:    [{ from: "06:00:00", to: "08:00:00" }, { from: "19:30:00", to: "21:30:00" }]
+    tuesday:   [{ from: "06:00:00", to: "08:00:00" }, { from: "19:30:00", to: "21:30:00" }]
+    wednesday: [{ from: "06:00:00", to: "08:00:00" }, { from: "19:30:00", to: "21:30:00" }]
+    thursday:  [{ from: "06:00:00", to: "08:00:00" }, { from: "19:30:00", to: "21:30:00" }]
+    friday:    [{ from: "06:00:00", to: "08:00:00" }, { from: "19:30:00", to: "21:30:00" }]
+    saturday:  [{ from: "08:00:00", to: "10:00:00" }, { from: "19:30:00", to: "21:30:00" }]
+    sunday:    [{ from: "08:00:00", to: "10:00:00" }, { from: "19:30:00", to: "21:30:00" }]
+
+# --- Présence --------------------------------------------------------------------
+template:
+  - binary_sensor:
+      - name: Présence maison
+        unique_id: presence_maison
+        device_class: occupancy
+        # Au moins une personne à la maison (application compagnon HA / routeur)
+        state: >
+          {{ states.person | selectattr('state', 'eq', 'home') | list | count > 0 }}
+        delay_off: "00:15:00"
+
+  # Nombre de radiateurs en chauffe (pour le tableau de bord)
+  - sensor:
+      - name: Radiateurs en chauffe
+        unique_id: radiateurs_en_chauffe
+        icon: mdi:radiator
+        state: >
+          {{ states.climate
+             | selectattr('attributes.hvac_action', 'defined')
+             | selectattr('attributes.hvac_action', 'eq', 'heating')
+             | list | count }}
+
+automation:
+  # ---------------------------------------------------------------------------
+  # 1. Application du mode maison et de la programmation aux 8 VTherm
+  #    Chaque zone : (thermostat, schedule). Toutes les 5 min + à chaque changement.
+  # ---------------------------------------------------------------------------
+  - id: chauffage_appliquer_presets
+    alias: "Chauffage : appliquer mode et programmation"
+    mode: queued
+    trigger:
+      - platform: state
+        entity_id:
+          - input_select.mode_maison
+          - schedule.prog_pieces_vie
+          - schedule.prog_chambres
+          - schedule.prog_sdb
+          - binary_sensor.presence_maison
+      - platform: homeassistant
+        event: start
+      - platform: time_pattern
+        minutes: "/5"
+    variables:
+      zones:
+        - { climate: climate.salon,     schedule: schedule.prog_pieces_vie }
+        - { climate: climate.cuisine,   schedule: schedule.prog_pieces_vie }
+        - { climate: climate.chambre_1, schedule: schedule.prog_chambres }
+        - { climate: climate.chambre_2, schedule: schedule.prog_chambres }
+        - { climate: climate.chambre_3, schedule: schedule.prog_chambres }
+        - { climate: climate.bureau,    schedule: schedule.prog_pieces_vie }
+        - { climate: climate.sdb,       schedule: schedule.prog_sdb }
+        - { climate: climate.entree,    schedule: schedule.prog_pieces_vie }
+      mode: "{{ states('input_select.mode_maison') }}"
+    action:
+      - repeat:
+          for_each: "{{ zones }}"
+          sequence:
+            - variables:
+                anticipation: "{{ is_state('input_boolean.anticipation_' ~ repeat.item.climate.split('.')[1], 'on') }}"
+                preset: >
+                  {% if mode == 'Confort' %}comfort
+                  {% elif mode == 'Eco' %}eco
+                  {% elif mode == 'Nuit' %}eco
+                  {% elif mode == 'Absence' %}eco
+                  {% elif mode == 'Vacances' %}frost
+                  {% else %}
+                    {{ 'comfort' if (is_state(repeat.item.schedule, 'on') or anticipation) else 'eco' }}
+                  {% endif %}
+            - condition: template
+              value_template: >
+                {{ states(repeat.item.climate) not in ['unknown', 'unavailable']
+                   and state_attr(repeat.item.climate, 'preset_mode') != preset }}
+            - action: climate.set_preset_mode
+              target:
+                entity_id: "{{ repeat.item.climate }}"
+              data:
+                preset_mode: "{{ preset }}"
+
+  # ---------------------------------------------------------------------------
+  # 2. Anticipation de la relance (optimal start simplifié)
+  #    durée (h) = (T_confort - T_pièce) / vitesse_de_chauffe × facteur_extérieur
+  #    vitesse_de_chauffe : apprise par pièce (input_number.vitesse_chauffe_<piece>)
+  #    ou valeur par défaut. Facteur extérieur : +2 % par °C sous 10 °C.
+  #    Active input_boolean.anticipation_<piece> → preset comfort en avance.
+  # ---------------------------------------------------------------------------
+  - id: chauffage_anticipation
+    alias: "Chauffage : anticipation de la relance"
+    mode: single
+    trigger:
+      - platform: time_pattern
+        minutes: "/5"
+    variables:
+      zones:
+        - { climate: climate.salon,     schedule: schedule.prog_pieces_vie }
+        - { climate: climate.cuisine,   schedule: schedule.prog_pieces_vie }
+        - { climate: climate.chambre_1, schedule: schedule.prog_chambres }
+        - { climate: climate.chambre_2, schedule: schedule.prog_chambres }
+        - { climate: climate.chambre_3, schedule: schedule.prog_chambres }
+        - { climate: climate.bureau,    schedule: schedule.prog_pieces_vie }
+        - { climate: climate.sdb,       schedule: schedule.prog_sdb }
+        - { climate: climate.entree,    schedule: schedule.prog_pieces_vie }
+      t_ext: "{{ states('sensor.temperature_exterieure') | float(5) }}"
+    condition:
+      - condition: state
+        entity_id: input_select.mode_maison
+        state: Auto
+    action:
+      - repeat:
+          for_each: "{{ zones }}"
+          sequence:
+            - variables:
+                piece: "{{ repeat.item.climate.split('.')[1] }}"
+                t_int: "{{ state_attr(repeat.item.climate, 'current_temperature') | float(19) }}"
+                # VTherm expose les consignes des presets en attributs (comfort_temp)
+                t_conf: "{{ state_attr(repeat.item.climate, 'comfort_temp') | float(19.5) }}"
+                vitesse: >
+                  {{ states('input_number.vitesse_chauffe_' ~ piece) | float(states('input_number.vitesse_chauffe_defaut') | float(1.5)) }}
+                facteur: "{{ 1 + ([0, 10 - t_ext] | max) * 0.02 }}"
+                duree_min: "{{ (([0, t_conf - t_int] | max) / vitesse * facteur * 60) | round(0) }}"
+                prochain: "{{ state_attr(repeat.item.schedule, 'next_event') }}"
+                anticiper: >
+                  {{ is_state(repeat.item.schedule, 'off') and prochain is not none
+                     and (as_datetime(prochain) - now()).total_seconds() / 60 <= [duree_min, 180] | min
+                     and duree_min > 0 }}
+            - action: "input_boolean.turn_{{ 'on' if anticiper else 'off' }}"
+              target:
+                entity_id: "input_boolean.anticipation_{{ piece }}"
+
+  # ---------------------------------------------------------------------------
+  # 3. Vacances : relance automatique avant le retour (12 h avant)
+  # ---------------------------------------------------------------------------
+  - id: chauffage_retour_vacances
+    alias: "Chauffage : relance avant retour de vacances"
+    trigger:
+      - platform: template
+        value_template: >
+          {{ is_state('input_select.mode_maison', 'Vacances') and
+             now() >= (as_datetime(states('input_datetime.vacances_retour')) | as_local) - timedelta(hours=12) }}
+    action:
+      - action: input_select.select_option
+        target: { entity_id: input_select.mode_maison }
+        data: { option: Auto }
+      - action: notify.notify
+        data:
+          message: "Retour de vacances : chauffage relancé en mode Auto."
+
+  # ---------------------------------------------------------------------------
+  # 4. Absence automatique / retour (présence)
+  # ---------------------------------------------------------------------------
+  - id: chauffage_absence_auto
+    alias: "Chauffage : absence automatique"
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.presence_maison
+        to: "off"
+        for: "00:30:00"
+    condition:
+      - condition: state
+        entity_id: input_select.mode_maison
+        state: Auto
+    action:
+      - action: input_select.select_option
+        target: { entity_id: input_select.mode_maison }
+        data: { option: Absence }
+
+  - id: chauffage_retour_presence
+    alias: "Chauffage : retour à la maison"
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.presence_maison
+        to: "on"
+    condition:
+      - condition: state
+        entity_id: input_select.mode_maison
+        state: Absence
+    action:
+      - action: input_select.select_option
+        target: { entity_id: input_select.mode_maison }
+        data: { option: Auto }
+
+  # ---------------------------------------------------------------------------
+  # 5. Supervision : ESP-Pilot-8 en mode secours ou capteur muet
+  # ---------------------------------------------------------------------------
+  - id: chauffage_alerte_secours
+    alias: "Chauffage : alerte ESP-Pilot-8"
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.esp_pilot_8_secours_actif
+        to: "on"
+      - platform: state
+        entity_id: binary_sensor.esp_pilot_8_statut
+        to: "off"
+        for: "00:10:00"
+      - platform: numeric_state
+        entity_id: sensor.esp_pilot_8_temperature_boitier
+        above: 50
+    action:
+      - action: notify.notify
+        data:
+          title: "Chauffage"
+          message: "ESP-Pilot-8 : {{ trigger.to_state.name }} = {{ trigger.to_state.state }}"
+
+# Un booléen d'anticipation par pièce (créé automatiquement ici)
+input_boolean:
+  anticipation_salon:     { name: Anticipation salon }
+  anticipation_cuisine:   { name: Anticipation cuisine }
+  anticipation_chambre_1: { name: Anticipation chambre 1 }
+  anticipation_chambre_2: { name: Anticipation chambre 2 }
+  anticipation_chambre_3: { name: Anticipation chambre 3 }
+  anticipation_bureau:    { name: Anticipation bureau }
+  anticipation_sdb:       { name: Anticipation salle de bain }
+  anticipation_entree:    { name: Anticipation entrée }

@@ -1,0 +1,6 @@
+secrets.yaml
+**/secrets.yaml
+.esphome/
+*.age
+*.key
+!*.sops.yaml

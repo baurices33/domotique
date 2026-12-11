@@ -1,0 +1,51 @@
+# Proxy Bluetooth ESPHome : relaie les capteurs BTHome (LYWSD03MMC + pvvx) vers HA.
+# Placer 2 proxys de façon à couvrir les 8 pièces (un par niveau ou par aile).
+# Doc : https://esphome.io/components/bluetooth_proxy/
+
+substitutions:
+  name: ble-proxy-1
+  friendly_name: "Proxy BLE 1"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32dev            # ESP32 classique ou ESP32-S3 ; éviter l'ESP32-S2 (pas de BLE)
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_iot_ssid
+  password: !secret wifi_iot_password
+  power_save_mode: none      # recommandé pour les proxys BLE
+
+logger:
+  level: WARN
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption:
+      key: !secret ota_encryption_key
+
+esp32_ble_tracker:
+  scan_parameters:
+    interval: 320ms          # fenêtre ≤ 600 ms pour ne pas affamer le Wi-Fi
+    window: 300ms
+    active: false            # BTHome = annonces passives, économise les piles des capteurs
+
+bluetooth_proxy:
+  active: false              # pas de connexion GATT nécessaire pour BTHome
+
+sensor:
+  - platform: wifi_signal
+    name: "Signal Wi-Fi"
+    entity_category: diagnostic
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic

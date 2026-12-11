@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: influxdb
+spec:
+  serviceName: influxdb
+  replicas: 1
+  selector:
+    matchLabels: { app: influxdb }
+  template:
+    metadata:
+      labels: { app: influxdb }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: influxdb
+          image: influxdb:2.7          # épingler un digest en production
+          ports:
+            - { name: http, containerPort: 8086 }
+          env:
+            - { name: DOCKER_INFLUXDB_INIT_MODE, value: setup }
+            - { name: DOCKER_INFLUXDB_INIT_ORG, value: maison }
+            - { name: DOCKER_INFLUXDB_INIT_BUCKET, value: homeassistant }
+            - { name: DOCKER_INFLUXDB_INIT_RETENTION, value: "0" }
+            - name: DOCKER_INFLUXDB_INIT_USERNAME
+              valueFrom: { secretKeyRef: { name: domotique-secrets, key: influx-user } }
+            - name: DOCKER_INFLUXDB_INIT_PASSWORD
+              valueFrom: { secretKeyRef: { name: domotique-secrets, key: influx-password } }
+            - name: DOCKER_INFLUXDB_INIT_ADMIN_TOKEN
+              valueFrom: { secretKeyRef: { name: domotique-secrets, key: influx-admin-token } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/influxdb2 }
+            - { name: config, mountPath: /etc/influxdb2 }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 20Gi } }
+    - metadata: { name: config }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 100Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: influxdb
+spec:
+  selector: { app: influxdb }
+  ports:
+    - { name: http, port: 8086, targetPort: http }
+  # Exposé au VLAN serveurs pour que Home Assistant (VM) puisse écrire :
+  type: LoadBalancer              # MetalLB / kube-vip ; ou NodePort

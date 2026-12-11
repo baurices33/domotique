@@ -1,0 +1,167 @@
+# =============================================================================
+# Package énergie : périodes tarifaires, coûts, délestage, Tempo
+#
+# Sources :
+#  - Linky TIC (ESPHome linky-tic.yaml) : sensor.linky_puissance_apparente,
+#    sensor.linky_index_f01/f02 (MESURÉ, à déclarer dans le tableau Énergie de HA),
+#    sensor.linky_periode_tarifaire (LTARF), sensor.linky_tempo_couleur_du_jour/_demain
+#  - Sous-compteurs (MESURÉ) : Green'Up, éventuellement chauffage
+#  - VTherm : énergie ESTIMÉE par radiateur (puissance nominale × temps de chauffe)
+# =============================================================================
+
+template:
+  - binary_sensor:
+      # LTARF vaut par exemple « HEURES CREUSES » / « HEURES PLEINES » ou « HC BLEU »…
+      # Le libellé dépend du fournisseur : vérifier la valeur dans les outils de dev.
+      - name: Heures creuses
+        unique_id: heures_creuses
+        icon: mdi:clock-time-two
+        state: >
+          {% set t = states('sensor.linky_periode_tarifaire') | upper %}
+          {{ 'CREUSE' in t or t.startswith('HC') }}
+
+      - name: Tempo jour rouge
+        unique_id: tempo_jour_rouge
+        state: "{{ is_state('sensor.linky_tempo_couleur_du_jour', 'Rouge') }}"
+
+  - sensor:
+      - name: Prix kWh actuel
+        unique_id: prix_kwh_actuel
+        unit_of_measurement: "EUR/kWh"
+        icon: mdi:currency-eur
+        # Tarifs saisis à la main (input_number dans e208.yaml) : à remplacer par
+        # une table Tempo 6 prix si l'abonnement Tempo est retenu.
+        state: >
+          {{ states('input_number.prix_kwh_hc') if is_state('binary_sensor.heures_creuses', 'on')
+             else states('input_number.prix_kwh_hp') }}
+
+      - name: Maison puissance mesuree
+        unique_id: maison_puissance_mesuree
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        # Approximation VA ≈ W (charges majoritairement résistives). Remplacer par un
+        # compteur Modbus/Shelly au tableau pour une puissance active vraie.
+        state: "{{ states('sensor.linky_puissance_apparente') | float(0) }}"
+        availability: "{{ has_value('sensor.linky_puissance_apparente') }}"
+
+      - name: Chauffage puissance estimee
+        unique_id: chauffage_puissance_estimee
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        # Somme des puissances ESTIMÉES publiées par VTherm (puissance nominale × état).
+        # Remplacer les entity_id par ceux créés par votre version de VTherm.
+        state: >
+          {% set e = ['sensor.salon_power', 'sensor.cuisine_power', 'sensor.chambre_1_power',
+                      'sensor.chambre_2_power', 'sensor.chambre_3_power', 'sensor.bureau_power',
+                      'sensor.sdb_power', 'sensor.entree_power'] %}
+          {{ e | map('states') | map('float', 0) | sum | round(0) }}
+
+      - name: Delestage niveau
+        unique_id: delestage_niveau
+        icon: mdi:transmission-tower-off
+        state: >
+          {% set p = states('sensor.maison_puissance_mesuree') | float(0) %}
+          {% set m = states('input_number.puissance_max_delestage') | float(8000) %}
+          {% if p > m %}2{% elif p > m * 0.9 %}1{% else %}0{% endif %}
+
+# Coûts journaliers et mensuels (MESURÉS par la TIC) via le tableau Énergie de HA :
+#  Paramètres > Tableaux de bord > Énergie > Réseau :
+#   - Consommation : sensor.linky_index_f01 (HC) avec prix input_number.prix_kwh_hc
+#   - Consommation : sensor.linky_index_f02 (HP) avec prix input_number.prix_kwh_hp
+#   - Appareils individuels : sensor.greenup_energie_mesuree, énergies VTherm (estimées)
+
+utility_meter:
+  maison_jour:
+    source: sensor.linky_index_total
+    cycle: daily
+  maison_mois:
+    source: sensor.linky_index_total
+    cycle: monthly
+  maison_annee:
+    source: sensor.linky_index_total
+    cycle: yearly
+
+automation:
+  # ---------------------------------------------------------------------------
+  # Délestage dynamique (complète le délestage par radiateur de VTherm)
+  #  Niveau 1 (> 90 % du max) : pause de la recharge e-208
+  #  Niveau 2 (> max)         : VTherm déleste déjà les radiateurs ; on notifie
+  #  Retour niveau 0 pendant 5 min : reprise de la recharge si elle était suspendue
+  # ---------------------------------------------------------------------------
+  - id: delestage_ve
+    alias: "Délestage : pause / reprise recharge e-208"
+    mode: restart
+    trigger:
+      - platform: state
+        entity_id: sensor.delestage_niveau
+        to: ["1", "2"]
+        id: delester
+      - platform: state
+        entity_id: sensor.delestage_niveau
+        to: "0"
+        for: "00:05:00"
+        id: reprendre
+    action:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: delester
+              - condition: state
+                entity_id: binary_sensor.e208_en_charge_mesure
+                state: "on"
+            sequence:
+              - action: switch.turn_off
+                target: { entity_id: switch.e_208_charging }   # À ADAPTER
+              - action: input_boolean.turn_on
+                target: { entity_id: input_boolean.ve_delestee }
+              - action: notify.notify
+                data:
+                  message: "Délestage : recharge e-208 suspendue ({{ states('sensor.maison_puissance_mesuree') }} W)."
+          - conditions:
+              - condition: trigger
+                id: reprendre
+              - condition: state
+                entity_id: input_boolean.ve_delestee
+                state: "on"
+            sequence:
+              - action: switch.turn_on
+                target: { entity_id: switch.e_208_charging }   # À ADAPTER
+              - action: input_boolean.turn_off
+                target: { entity_id: input_boolean.ve_delestee }
+
+  # Tempo : jour rouge en heures pleines → chauffage en Éco, pas de recharge
+  - id: tempo_rouge
+    alias: "Tempo : jour rouge"
+    trigger:
+      - platform: state
+        entity_id: [binary_sensor.tempo_jour_rouge, binary_sensor.heures_creuses]
+    condition:
+      - condition: state
+        entity_id: binary_sensor.tempo_jour_rouge
+        state: "on"
+      - condition: state
+        entity_id: input_select.mode_maison
+        state: [Auto, Eco]          # ne pas écraser Absence / Vacances / Confort forcé
+    action:
+      - action: input_select.select_option
+        target: { entity_id: input_select.mode_maison }
+        data:
+          option: "{{ 'Auto' if is_state('binary_sensor.heures_creuses', 'on') else 'Eco' }}"
+
+  # Notification veille de jour rouge
+  - id: tempo_demain_rouge
+    alias: "Tempo : demain rouge"
+    trigger:
+      - platform: state
+        entity_id: sensor.linky_tempo_couleur_demain
+        to: Rouge
+    action:
+      - action: notify.notify
+        data:
+          message: "Demain jour ROUGE Tempo : pensez à recharger la voiture cette nuit."
+
+input_boolean:
+  ve_delestee:
+    name: Recharge VE suspendue par délestage

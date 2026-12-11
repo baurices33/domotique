@@ -1,0 +1,17 @@
+# Phase P0 : Peugeot e-208
+vehicule:
+  annee_modele: null              # ex. 2021 ; la limite 80 % AC native existe depuis la mise à jour 2025
+  date_premiere_immatriculation: null
+  batterie_kwh_brut: null         # 50 | 51 | 54
+  chargeur_embarque_kw: null      # 7.4 | 11
+  limite_80_native_presente: null # vérifier dans l'écran Énergie > Charge
+  charge_differee_utilisee: null  # programmation de charge dans la voiture, déjà utilisée ?
+  services_connectes_actifs: null # application MyPeugeot fonctionnelle (nécessaire pour l'API)
+  vin_connu: null                 # true/false (ne PAS écrire le VIN ici, il va dans secrets)
+
+usage:
+  km_annuels: null
+  consommation_kwh_100km: null    # affichée par la voiture
+  trajets_longs_par_mois: null
+  heure_depart_habituelle: null   # ex. "07:30"
+  soc_moyen_au_branchement: null  # ex. 40

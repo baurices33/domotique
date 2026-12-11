@@ -1,0 +1,66 @@
+name: Validation
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  esphome:
+    name: ESPHome (config + compilation)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fichier: [esp-pilot-8, linky-tic, ble-proxy, capteur-piece-usb]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            esphome/.esphome
+          key: esphome-${{ matrix.fichier }}-${{ hashFiles('esphome/**') }}
+          restore-keys: esphome-${{ matrix.fichier }}-
+      - name: Installer ESPHome
+        run: pip install esphome
+      - name: Secrets factices
+        working-directory: esphome
+        run: |
+          k1=$(openssl rand -base64 32); k2=$(openssl rand -base64 32)
+          sed -e "0,/REMPLACER_PAR_UNE_CLE_BASE64_32_OCTETS=/s##$k1#" \
+              -e "0,/REMPLACER_PAR_UNE_CLE_BASE64_32_OCTETS=/s##$k2#" \
+              secrets.example.yaml > secrets.yaml
+      - name: Valider la configuration
+        working-directory: esphome
+        run: esphome config ${{ matrix.fichier }}.yaml > /dev/null
+      - name: Compiler
+        working-directory: esphome
+        run: esphome compile ${{ matrix.fichier }}.yaml
+
+  yaml-et-inventaire:
+    name: YAML et inventaire P0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pyyaml yamllint
+      - name: yamllint
+        run: yamllint -c .yamllint homeassistant infra inventaire
+      - name: Rapport P0 (informatif)
+        run: python3 outils/verifier_inventaire.py >> "$GITHUB_STEP_SUMMARY"
+
+  secrets:
+    name: Recherche de secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,15 @@
+extends: default
+rules:
+  line-length: { max: 140, level: warning }
+  document-start: disable
+  truthy: { allowed-values: ["true", "false", "on", "off"], check-keys: false }
+  comments: { min-spaces-from-content: 1 }
+  comments-indentation: disable
+  braces: { max-spaces-inside: 1 }
+  brackets: { max-spaces-inside: 1 }
+  indentation: { spaces: consistent, indent-sequences: whatever }
+  colons: { max-spaces-after: -1 }      # alignements en colonnes volontaires
+  commas: { max-spaces-after: -1 }
+  empty-lines: { max: 2 }
+ignore: |
+  esphome/.esphome/

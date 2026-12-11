@@ -1,0 +1,28 @@
+# Phase P0 : infrastructure informatique
+proxmox:
+  version: null                   # ex. 8.3
+  noeuds: null                    # 1 = pas de haute disponibilité
+  stockage_vm: null               # local-lvm | zfs | ceph
+  proxmox_backup_server: null
+  ressources_libres: { cpu: null, ram_go: null, disque_go: null }
+
+kubernetes:
+  distribution: null              # k3s | talos | kubeadm | rke2…
+  version: null
+  cni_networkpolicy: null         # Cilium/Calico → true ; flannel seul → false
+  load_balancer: null             # metallb | kube-vip | aucun
+  stockage_persistant: null       # longhorn | nfs | local-path…
+  gitops: null                    # flux | argocd | aucun
+  sops_age: null
+
+stockage_reseau:
+  nas: null                       # modèle / partage SMB-NFS disponible pour les sauvegardes
+  sauvegarde_hors_site: null
+
+raspberry_pi:
+  modele: null                    # Pi 4 / Pi 5 (recommandé pour un HAOS de secours)
+  stockage: null                  # SD | SSD USB
+
+git:
+  hebergeur: null                 # github | gitlab | gitea
+  url_depot: null

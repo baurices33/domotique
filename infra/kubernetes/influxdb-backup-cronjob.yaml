@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: influxdb-backup
+spec:
+  schedule: "15 2 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels: { app: influxdb-backup }
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: backup
+              image: influxdb:2.7
+              command: ["/bin/sh", "-c"]
+              args:
+                - >
+                  d=/backup/$(date +%F) &&
+                  influx backup "$d" --host http://influxdb:8086 --token "$INFLUX_TOKEN" &&
+                  find /backup -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
+              env:
+                - name: INFLUX_TOKEN
+                  valueFrom: { secretKeyRef: { name: domotique-secrets, key: influx-admin-token } }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+          volumes:
+            - name: backup
+              nfs: { server: 192.168.20.5, path: /export/backup/influxdb }   # NAS, à adapter

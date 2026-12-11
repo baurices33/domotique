@@ -1,0 +1,76 @@
+# Paquet générique d'une zone fil pilote (inclus 8 fois par esp-pilot-8.yaml)
+# Variables : n, zone_name, pos_pin, neg_pin, btn_pin, off_order
+
+select:
+  - platform: template
+    id: z${n}_mode
+    name: "Zone ${n} ${zone_name} ordre"
+    icon: mdi:radiator
+    optimistic: true
+    restore_value: true
+    initial_option: "Confort"
+    # L'ORDRE DES OPTIONS EST UTILISÉ PAR LE MOTEUR : ne pas le modifier
+    options:
+      - "Confort"
+      - "Confort -1"
+      - "Confort -2"
+      - "Eco"
+      - "Hors-gel"
+      - "Arret"
+
+# Interrupteur destiné à Versatile Thermostat (type over_switch)
+switch:
+  - platform: template
+    id: z${n}_heat
+    name: "Zone ${n} ${zone_name} chauffe"
+    icon: mdi:fire
+    lambda: |-
+      return id(z${n}_mode).active_index().value_or(0) <= 2;
+    turn_on_action:
+      - select.set:
+          id: z${n}_mode
+          option: "Confort"
+    turn_off_action:
+      - select.set:
+          id: z${n}_mode
+          option: "${off_order}"
+
+output:
+  - platform: gpio
+    id: z${n}_pos
+    pin:
+      mcp23xxx: mcp_out
+      number: ${pos_pin}
+      mode:
+        output: true
+  - platform: gpio
+    id: z${n}_neg
+    pin:
+      mcp23xxx: mcp_out
+      number: ${neg_pin}
+      mode:
+        output: true
+
+binary_sensor:
+  - platform: gpio
+    id: z${n}_btn
+    internal: true
+    pin:
+      mcp23xxx: mcp_in
+      number: ${btn_pin}
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+    on_press:
+      - select.next:
+          id: z${n}_mode
+          cycle: true
+
+text_sensor:
+  - platform: template
+    id: z${n}_eff
+    name: "Zone ${n} ${zone_name} ordre effectif"
+    icon: mdi:sine-wave

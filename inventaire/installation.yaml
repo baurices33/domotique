@@ -1,0 +1,47 @@
+# Phase P0 : inventaire de l'installation électrique
+# Remplacer chaque `null` par la valeur constatée. Vérifier avec :
+#   python3 outils/verifier_inventaire.py
+# Procédures de relevé : docs/p0-inventaire.md
+
+contrat:
+  puissance_souscrite_kva: null        # ex. 9 (facture ou écran du Linky « PREF »)
+  option_tarifaire: null               # base | hphc | tempo
+  plages_heures_creuses: []            # ex. ["22:30-06:30"] ou ["01:00-07:00", "12:30-14:30"]
+  prix_kwh_hp_eur: null
+  prix_kwh_hc_eur: null                # ou prix_kwh_base_eur pour l'option Base
+  consommation_annuelle_kwh: null      # facture ou espace client Enedis
+
+reseau:
+  type: null                           # monophase | triphase
+  # Si triphasé : phase (L1/L2/L3) de chaque radiateur dans radiateurs.yaml
+
+linky:
+  modele_port_usb_facade: null         # true si port USB en façade (Iskra/Itron/Landis+Gyr) : ZLinky incompatible
+  mode_tic: null                       # historique | standard (lire en faisant défiler l'écran du Linky)
+  distance_maison_m: 20
+  fourreau_libre: null                 # true | false | inconnu
+  fourreau_enterre: null               # true si enterré (câble ARMÉ obligatoire)
+  alimentation_230v_au_compteur: null  # prise ou coffret disponible près du compteur ?
+
+tableau:
+  marque_gamme: null                   # ex. Schneider Resi9, Legrand XL3, Hager…
+  rangees: null
+  modules_libres: null                 # ESP-Pilot-8 ≈ 9 modules + 1 disjoncteur + sous-compteurs
+  differentiels: []                    # ex. [{calibre_a: 40, type: AC}, {calibre_a: 40, type: A}]
+  ethernet_au_tableau: null            # un câble RJ45 peut-il y arriver ?
+  switch_poe_disponible: null
+  fils_pilotes_reperes: null           # les 8 fils sont-ils identifiés pièce par pièce ?
+  fils_pilotes_arrivee: null           # ex. « bornier commun » | « en attente dans le tableau »
+
+greenup:
+  disjoncteur_calibre_a: null          # ex. 20
+  differentiel_type: null              # A | F | AC (AC déconseillé pour un circuit VE)
+  circuit_dedie: null                  # true attendu
+  modele_prise: null                   # ex. Legrand Green'Up Access 090471
+  cable_origine: null                  # legrand | peugeot | autre
+  puissance_observee_w: null           # mesurée pendant une charge (voir procédure)
+
+reseau_informatique:
+  routeur_pare_feu: null               # ex. OPNsense, Freebox, Livebox…
+  vlans_possibles: null
+  points_acces_wifi: []

@@ -1,0 +1,200 @@
+# Tableau de bord « Maison » : cartes natives uniquement (pas de dépendance HACS).
+# Installation : Paramètres > Tableaux de bord > Ajouter > « Nouveau tableau de bord »
+# puis ⋮ > Éditeur de configuration brute, coller ce fichier.
+# Vue « sections » = adaptative ordinateur / smartphone / tablette murale.
+# Convention : les tuiles « mesuré » ont l'icône mdi:meter-electric,
+#              les tuiles « estimé » l'icône mdi:calculator-variant et le suffixe (estimé).
+
+title: Maison
+views:
+  # ---------------------------------------------------------------- CHAUFFAGE
+  - title: Chauffage
+    path: chauffage
+    icon: mdi:radiator
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Pilotage
+          - type: tile
+            entity: input_select.mode_maison
+            features: [{ type: select-options }]
+          - type: tile
+            entity: sensor.radiateurs_en_chauffe
+          - type: tile
+            entity: binary_sensor.esp_pilot_8_secours_actif
+          - type: tile
+            entity: sensor.chauffage_puissance_estimee
+            name: Chauffage (estimé)
+            icon: mdi:calculator-variant
+      - type: grid
+        cards:
+          - type: heading
+            heading: Pièces
+          - { type: thermostat, entity: climate.salon,     features: [{ type: climate-preset-modes, style: dropdown }] }
+          - { type: thermostat, entity: climate.cuisine,   features: [{ type: climate-preset-modes, style: dropdown }] }
+          - { type: thermostat, entity: climate.chambre_1, features: [{ type: climate-preset-modes, style: dropdown }] }
+          - { type: thermostat, entity: climate.chambre_2, features: [{ type: climate-preset-modes, style: dropdown }] }
+          - { type: thermostat, entity: climate.chambre_3, features: [{ type: climate-preset-modes, style: dropdown }] }
+          - { type: thermostat, entity: climate.bureau,    features: [{ type: climate-preset-modes, style: dropdown }] }
+          - { type: thermostat, entity: climate.sdb,       features: [{ type: climate-preset-modes, style: dropdown }] }
+          - { type: thermostat, entity: climate.entree,    features: [{ type: climate-preset-modes, style: dropdown }] }
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ordres fil pilote (réels)
+          - type: entities
+            entities:
+              - sensor.esp_pilot_8_zone_1_salon_ordre_effectif
+              - sensor.esp_pilot_8_zone_2_cuisine_ordre_effectif
+              - sensor.esp_pilot_8_zone_3_chambre_1_ordre_effectif
+              - sensor.esp_pilot_8_zone_4_chambre_2_ordre_effectif
+              - sensor.esp_pilot_8_zone_5_chambre_3_ordre_effectif
+              - sensor.esp_pilot_8_zone_6_bureau_ordre_effectif
+              - sensor.esp_pilot_8_zone_7_sdb_ordre_effectif
+              - sensor.esp_pilot_8_zone_8_entree_ordre_effectif
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Programmation
+          - type: entities
+            entities:
+              - schedule.prog_pieces_vie
+              - schedule.prog_chambres
+              - schedule.prog_sdb
+              - input_datetime.vacances_retour
+          - type: history-graph
+            title: Températures 48 h
+            hours_to_show: 48
+            entities:
+              - climate.salon
+              - climate.chambre_1
+              - climate.bureau
+              - sensor.temperature_exterieure
+
+  # ---------------------------------------------------------------- VOITURE
+  - title: e-208
+    path: e208
+    icon: mdi:car-electric
+    type: sections
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Batterie
+          - type: gauge
+            entity: sensor.e208_soc
+            name: Charge
+            min: 0
+            max: 100
+            needle: true
+            severity: { red: 0, yellow: 20, green: 40 }
+          - type: tile
+            entity: sensor.e208_autonomie
+          - type: tile
+            entity: sensor.e208_cible_charge
+          - type: tile
+            entity: sensor.e208_temps_restant
+      - type: grid
+        cards:
+          - type: heading
+            heading: Recharge
+          - type: tile
+            entity: binary_sensor.e208_branchee
+          - type: tile
+            entity: binary_sensor.e208_en_charge_mesure
+          - type: tile
+            entity: sensor.greenup_puissance_mesuree
+            name: Puissance Green'Up (mesuré)
+            icon: mdi:meter-electric
+          - type: tile
+            entity: input_number.e208_limite_charge
+            features: [{ type: numeric-input, style: slider }]
+          - type: tile
+            entity: input_boolean.e208_charge_complete
+          - type: tile
+            entity: input_boolean.e208_charge_hc_uniquement
+      - type: grid
+        cards:
+          - type: heading
+            heading: Consommation recharge
+          - type: entities
+            entities:
+              - entity: sensor.greenup_jour_hc
+                name: Aujourd'hui HC
+              - entity: sensor.greenup_jour_hp
+                name: Aujourd'hui HP
+              - entity: sensor.greenup_mois_hc
+                name: Ce mois HC
+              - entity: sensor.greenup_mois_hp
+                name: Ce mois HP
+              - entity: sensor.greenup_annee
+                name: Cette année
+          - type: statistics-graph
+            title: Énergie recharge (30 j)
+            entities: [sensor.greenup_energie_mesuree]
+            stat_types: [change]
+            period: day
+            days_to_show: 30
+            chart_type: bar
+          # Santé et température de la batterie : disponibles seulement si WiCAN/OBD
+          # est validé (expérimental). Décommenter :
+          # - type: tile
+          #   entity: sensor.wican_e208_soh
+          # - type: tile
+          #   entity: sensor.wican_e208_battery_temperature
+
+  # ---------------------------------------------------------------- ÉNERGIE
+  - title: Énergie
+    path: energie
+    icon: mdi:lightning-bolt
+    type: sections
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Temps réel
+          - type: gauge
+            entity: sensor.maison_puissance_mesuree
+            name: Maison (mesuré)
+            min: 0
+            max: 9000
+            severity: { green: 0, yellow: 6000, red: 8000 }
+          - type: tile
+            entity: sensor.delestage_niveau
+          - type: tile
+            entity: binary_sensor.heures_creuses
+          - type: tile
+            entity: sensor.prix_kwh_actuel
+          - type: tile
+            entity: sensor.linky_tempo_couleur_du_jour
+          - type: tile
+            entity: sensor.linky_tempo_couleur_demain
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Consommation
+          - type: energy-date-selection
+          - type: energy-usage-graph
+          - type: energy-devices-graph
+          - type: energy-sources-table
+      - type: grid
+        cards:
+          - type: heading
+            heading: Cumuls (mesuré, Linky)
+          - type: entities
+            entities:
+              - sensor.maison_jour
+              - sensor.maison_mois
+              - sensor.maison_annee
+          - type: statistics-graph
+            title: Comparaison mensuelle
+            entities: [sensor.linky_index_total]
+            stat_types: [change]
+            period: month
+            days_to_show: 730
+            chart_type: bar

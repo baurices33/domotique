@@ -1,0 +1,336 @@
+# =============================================================================
+# ESP-Pilot-8 : contrôleur fil pilote 8 zones, 6 ordres
+# Matériel : Olimex ESP32-POE-ISO + 2× MCP23017 + 2× ULN2803A + 16× MOC3041M
+#            + 8× WS2812B + SHT40 + DS3231 (voir docs/03-esp-pilot-8.md)
+#
+# ⚠ Prototype DIY : ne pas raccorder au tableau sans validation professionnelle.
+#
+# Compilé et testé pour : ESPHome 2025.x/2026.x (à vérifier à chaque mise à jour,
+# voir les notes « CHANGEMENT DE SYNTAXE » ci-dessous).
+# =============================================================================
+
+substitutions:
+  name: esp-pilot-8
+  friendly_name: "ESP-Pilot-8"
+  # Ordre envoyé quand VTherm coupe la chauffe ("Hors-gel" ou "Arrêt")
+  off_order: "Hors-gel"
+  # Minutes sans Home Assistant avant de passer en mode secours
+  fallback_minutes: "15"
+  ntp_server: "192.168.30.1"   # routeur du VLAN IoT
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  comment: "Contrôleur fil pilote 8 zones"
+  project:
+    name: "maison-energie.esp-pilot-8"
+    version: "0.1.0"
+  on_boot:
+    - priority: 600
+      then:
+        # Lire l'heure dans la RTC avant toute chose (mode secours sans réseau)
+        - ds1307.read_time:
+            id: rtc_time
+    - priority: -100
+      then:
+        - light.turn_on:
+            id: voyants
+            effect: "Etat zones"
+
+esp32:
+  board: esp32-poe-iso
+  framework:
+    type: esp-idf
+
+# --- Réseau : Ethernet uniquement (pas de Wi-Fi dans le tableau) -------------
+ethernet:
+  type: LAN8720
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:                 # syntaxe ESPHome 2026 (remplace clk_mode: GPIO17_OUT)
+    pin: GPIO17
+    mode: CLK_OUT
+  phy_addr: 0
+  power_pin: GPIO12
+  # IP fixe conseillée (VLAN IoT). Décommenter :
+  # manual_ip:
+  #   static_ip: 192.168.30.20
+  #   gateway: 192.168.30.1
+  #   subnet: 255.255.255.0
+  #   dns1: 192.168.30.1
+
+logger:
+  level: INFO
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  # IMPORTANT : ne jamais redémarrer quand HA est absent (défaut = 15 min)
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption:
+      key: !secret ota_encryption_key
+
+safe_mode:
+
+# --- Bus I2C (connecteur UEXT de l'Olimex) ------------------------------------
+i2c:
+  sda: GPIO13
+  scl: GPIO16
+  scan: true
+  frequency: 100kHz
+
+mcp23017:
+  - id: mcp_out    # 16 sorties → ULN2803A → LED des optotriacs
+    address: 0x20
+  - id: mcp_in     # 8 boutons (GPA0-6, GPB0), GPA7/GPB7 non utilisées en entrée
+    address: 0x21
+
+# --- Horloge : SNTP si réseau, RTC DS3231 sinon --------------------------------
+time:
+  - platform: ds1307          # compatible DS3231
+    id: rtc_time
+    timezone: Europe/Paris
+    update_interval: never
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Paris
+    servers:
+      - ${ntp_server}
+    on_time_sync:
+      then:
+        - ds1307.write_time:
+            id: rtc_time
+
+# --- Variables globales -------------------------------------------------------
+globals:
+  - id: offline_minutes
+    type: int
+    restore_value: false
+    initial_value: "0"
+  - id: cycle_s           # position dans le cycle de 300 s (Confort -1 / -2)
+    type: int
+    restore_value: false
+    initial_value: "0"
+
+# --- Les 8 zones (paquet générique) -------------------------------------------
+# pos_pin/neg_pin : numéros de broche sur mcp_out ; btn_pin : sur mcp_in
+packages:
+  zone1: !include { file: common/zone.yaml, vars: { n: "1", zone_name: "Salon",     pos_pin: "0",  neg_pin: "1",  btn_pin: "0", off_order: "${off_order}" } }
+  zone2: !include { file: common/zone.yaml, vars: { n: "2", zone_name: "Cuisine",   pos_pin: "2",  neg_pin: "3",  btn_pin: "1", off_order: "${off_order}" } }
+  zone3: !include { file: common/zone.yaml, vars: { n: "3", zone_name: "Chambre 1", pos_pin: "4",  neg_pin: "5",  btn_pin: "2", off_order: "${off_order}" } }
+  zone4: !include { file: common/zone.yaml, vars: { n: "4", zone_name: "Chambre 2", pos_pin: "6",  neg_pin: "7",  btn_pin: "3", off_order: "${off_order}" } }
+  zone5: !include { file: common/zone.yaml, vars: { n: "5", zone_name: "Chambre 3", pos_pin: "8",  neg_pin: "9",  btn_pin: "4", off_order: "${off_order}" } }
+  zone6: !include { file: common/zone.yaml, vars: { n: "6", zone_name: "Bureau",    pos_pin: "10", neg_pin: "11", btn_pin: "5", off_order: "${off_order}" } }
+  zone7: !include { file: common/zone.yaml, vars: { n: "7", zone_name: "SdB",       pos_pin: "12", neg_pin: "13", btn_pin: "6", off_order: "${off_order}" } }
+  zone8: !include { file: common/zone.yaml, vars: { n: "8", zone_name: "Entrée",    pos_pin: "14", neg_pin: "15", btn_pin: "8", off_order: "${off_order}" } }
+
+# --- Paramètres du mode secours (réglables depuis HA, mémorisés) -------------
+select:
+  - platform: template
+    id: fallback_mode
+    name: "Secours mode"
+    icon: mdi:shield-home
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: "Programme local"
+    options:
+      - "Programme local"
+      - "Confort"
+      - "Eco"
+      - "Hors-gel"
+
+number:
+  - platform: template
+    id: fallback_start_h
+    name: "Secours début confort (h)"
+    entity_category: config
+    min_value: 0
+    max_value: 23
+    step: 1
+    initial_value: 6
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: fallback_end_h
+    name: "Secours fin confort (h)"
+    entity_category: config
+    min_value: 1
+    max_value: 24
+    step: 1
+    initial_value: 22
+    optimistic: true
+    restore_value: true
+
+switch:
+  - platform: template
+    id: force_fallback
+    name: "Secours forcer (test)"
+    icon: mdi:test-tube
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+
+binary_sensor:
+  - platform: template
+    id: fallback_active
+    name: "Secours actif"
+    device_class: problem
+    lambda: |-
+      return id(force_fallback).state || id(offline_minutes) >= ${fallback_minutes};
+  - platform: status
+    name: "Statut"
+
+# --- Moteur : calcul de l'ordre effectif de chaque zone, toutes les secondes -
+interval:
+  - interval: 60s
+    then:
+      - if:
+          condition:
+            api.connected:
+          then:
+            - globals.set: { id: offline_minutes, value: "0" }
+          else:
+            - lambda: 'if (id(offline_minutes) < 100000) id(offline_minutes) += 1;'
+
+  - interval: 1s
+    then:
+      - lambda: |-
+          // Index des ordres (identiques à l'ordre des options du select de zone)
+          enum { CONFORT = 0, CONFORT_1 = 1, CONFORT_2 = 2, ECO = 3, HORS_GEL = 4, ARRET = 5 };
+          static const char *NOMS[6] = {"Confort", "Confort -1", "Confort -2", "Eco", "Hors-gel", "Arret"};
+
+          // Inversion de polarité par zone (radiateurs qui inversent Hors-gel/Arrêt)
+          static const bool SWAP[8] = {false, false, false, false, false, false, false, false};
+
+          select::Select *sel[8] = {&id(z1_mode), &id(z2_mode), &id(z3_mode), &id(z4_mode),
+                                    &id(z5_mode), &id(z6_mode), &id(z7_mode), &id(z8_mode)};
+          output::BinaryOutput *pos[8] = {&id(z1_pos), &id(z2_pos), &id(z3_pos), &id(z4_pos),
+                                          &id(z5_pos), &id(z6_pos), &id(z7_pos), &id(z8_pos)};
+          output::BinaryOutput *neg[8] = {&id(z1_neg), &id(z2_neg), &id(z3_neg), &id(z4_neg),
+                                          &id(z5_neg), &id(z6_neg), &id(z7_neg), &id(z8_neg)};
+          text_sensor::TextSensor *eff[8] = {&id(z1_eff), &id(z2_eff), &id(z3_eff), &id(z4_eff),
+                                             &id(z5_eff), &id(z6_eff), &id(z7_eff), &id(z8_eff)};
+
+          id(cycle_s) = (id(cycle_s) + 1) % 300;
+
+          // Ordre de secours
+          bool secours = id(fallback_active).state;
+          int ordre_secours = CONFORT;
+          if (secours) {
+            int fm = id(fallback_mode).active_index().value_or(0);
+            if (fm == 1) ordre_secours = CONFORT;
+            else if (fm == 2) ordre_secours = ECO;
+            else if (fm == 3) ordre_secours = HORS_GEL;
+            else {
+              // Programme local : Confort entre début et fin, Éco sinon.
+              // Sans heure valide → Confort (thermostats d'origine).
+              auto t = id(rtc_time).now();
+              if (!t.is_valid()) t = id(sntp_time).now();
+              if (t.is_valid()) {
+                int h = t.hour;
+                int d = (int) id(fallback_start_h).state;
+                int f = (int) id(fallback_end_h).state;
+                ordre_secours = (h >= d && h < f) ? CONFORT : ECO;
+              } else {
+                ordre_secours = CONFORT;
+              }
+            }
+          }
+
+          for (int i = 0; i < 8; i++) {
+            int ordre = secours ? ordre_secours : (int) sel[i]->active_index().value_or(CONFORT);
+
+            // Traduction en ordre « physique » (Confort -1/-2 = Éco intermittent)
+            int phys = ordre;
+            if (ordre == CONFORT_1) phys = (id(cycle_s) < 3) ? ECO : CONFORT;
+            if (ordre == CONFORT_2) phys = (id(cycle_s) < 7) ? ECO : CONFORT;
+
+            bool a = false, b = false;   // a = demi-alternance positive, b = négative
+            switch (phys) {
+              case ECO:      a = true;  b = true;  break;
+              case HORS_GEL: a = false; b = true;  break;
+              case ARRET:    a = true;  b = false; break;
+              default:       a = false; b = false; break;  // Confort
+            }
+            if (SWAP[i]) { bool tmp = a; a = b; b = tmp; }
+
+            if (a) pos[i]->turn_on(); else pos[i]->turn_off();
+            if (b) neg[i]->turn_on(); else neg[i]->turn_off();
+
+            std::string etat = std::string(NOMS[ordre]) + (secours ? " (secours)" : "");
+            if (!eff[i]->has_state() || eff[i]->state != etat) eff[i]->publish_state(etat);
+          }
+
+# --- Voyants : couleur = ordre, clignotement = secours -----------------------
+light:
+  - platform: esp32_rmt_led_strip
+    id: voyants
+    name: "Voyants"
+    entity_category: config
+    pin: GPIO4
+    num_leds: 8
+    channel_colors: GRB
+    chipset: WS2812
+    restore_mode: ALWAYS_ON
+    default_transition_length: 0s
+    effects:
+      - addressable_lambda:
+          name: "Etat zones"
+          update_interval: 500ms
+          lambda: |-
+            static bool blink = false;
+            blink = !blink;
+            const Color COUL[6] = {
+              Color(80, 0, 0),    // Confort      : rouge
+              Color(80, 30, 0),   // Confort -1   : orange
+              Color(60, 50, 0),   // Confort -2   : jaune
+              Color(0, 0, 80),    // Eco          : bleu
+              Color(0, 50, 50),   // Hors-gel     : cyan
+              Color(8, 8, 8),     // Arret        : blanc faible
+            };
+            select::Select *sel[8] = {&id(z1_mode), &id(z2_mode), &id(z3_mode), &id(z4_mode),
+                                      &id(z5_mode), &id(z6_mode), &id(z7_mode), &id(z8_mode)};
+            bool secours = id(fallback_active).state;
+            for (int i = 0; i < 8 && i < it.size(); i++) {
+              int o = (int) sel[i]->active_index().value_or(0);
+              it[i] = (secours && blink) ? Color::BLACK : COUL[o];
+            }
+
+# --- Diagnostic ----------------------------------------------------------------
+sensor:
+  - platform: sht4x
+    temperature:
+      id: temp_boitier
+      name: "Température boîtier"
+      entity_category: diagnostic
+    humidity:
+      name: "Humidité boîtier"
+      entity_category: diagnostic
+    update_interval: 60s
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
+  - platform: template
+    name: "Minutes sans Home Assistant"
+    entity_category: diagnostic
+    unit_of_measurement: "min"
+    lambda: 'return id(offline_minutes);'
+    update_interval: 60s
+
+text_sensor:
+  - platform: ethernet_info
+    ip_address:
+      name: "Adresse IP"
+      entity_category: diagnostic
+  - platform: version
+    name: "Version ESPHome"
+    entity_category: diagnostic
+
+button:
+  - platform: restart
+    name: "Redémarrer"
+    entity_category: config

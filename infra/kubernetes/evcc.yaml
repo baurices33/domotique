@@ -1,0 +1,37 @@
+# evcc : utile surtout avec le photovoltaïque. Avec une Green'Up mode 2, evcc ne peut pas
+# moduler le courant : il peut seulement autoriser ou interdire la charge via un « charger »
+# de type prise commutée (contacteur validé) + compteur. Docs : https://docs.evcc.io
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: evcc
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: evcc }
+  template:
+    metadata:
+      labels: { app: evcc }
+    spec:
+      containers:
+        - name: evcc
+          image: evcc/evcc:latest      # épingler une version
+          ports:
+            - { name: http, containerPort: 7070 }
+          volumeMounts:
+            - { name: config, mountPath: /etc/evcc.yaml, subPath: evcc.yaml }
+            - { name: data, mountPath: /root/.evcc }
+      volumes:
+        - name: config
+          secret: { secretName: evcc-config }   # evcc.yaml contient des jetons → Secret SOPS
+        - name: data
+          persistentVolumeClaim: { claimName: evcc-data }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: evcc-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }

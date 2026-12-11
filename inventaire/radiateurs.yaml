@@ -1,0 +1,98 @@
+# Phase P0 : inventaire des 8 radiateurs
+# Une entrée par zone fil pilote. Les zones et les noms doivent correspondre à
+# esphome/esp-pilot-8.yaml (packages zone1..zone8) et aux thermostats VTherm.
+#
+# ordres : 4 (Confort/Éco/Hors-gel/Arrêt) ou 6 (+ Confort -1/-2). Voir la notice ou le test
+#          décrit dans docs/p0-inventaire.md. « inconnu » est accepté en attendant.
+# technologie : convecteur | panneau_rayonnant | inertie_seche | inertie_fluide | seche_serviettes
+# phase : L1 si monophasé.
+
+zones:
+  - zone: 1
+    piece: Salon
+    surface_m2: null
+    marque: null
+    modele: null
+    puissance_w: null
+    technologie: null
+    ordres: null
+    thermostat: null          # molette | electronique | programmable
+    phase: L1
+    fenetre_capteur_prevu: false
+  - zone: 2
+    piece: Cuisine
+    surface_m2: null
+    marque: null
+    modele: null
+    puissance_w: null
+    technologie: null
+    ordres: null
+    thermostat: null
+    phase: L1
+    fenetre_capteur_prevu: false
+  - zone: 3
+    piece: Chambre 1
+    surface_m2: null
+    marque: null
+    modele: null
+    puissance_w: null
+    technologie: null
+    ordres: null
+    thermostat: null
+    phase: L1
+    fenetre_capteur_prevu: false
+  - zone: 4
+    piece: Chambre 2
+    surface_m2: null
+    marque: null
+    modele: null
+    puissance_w: null
+    technologie: null
+    ordres: null
+    thermostat: null
+    phase: L1
+    fenetre_capteur_prevu: false
+  - zone: 5
+    piece: Chambre 3
+    surface_m2: null
+    marque: null
+    modele: null
+    puissance_w: null
+    technologie: null
+    ordres: null
+    thermostat: null
+    phase: L1
+    fenetre_capteur_prevu: false
+  - zone: 6
+    piece: Bureau
+    surface_m2: null
+    marque: null
+    modele: null
+    puissance_w: null
+    technologie: null
+    ordres: null
+    thermostat: null
+    phase: L1
+    fenetre_capteur_prevu: false
+  - zone: 7
+    piece: SdB
+    surface_m2: null
+    marque: null
+    modele: null
+    puissance_w: null
+    technologie: null
+    ordres: null
+    thermostat: null
+    phase: L1
+    fenetre_capteur_prevu: false
+  - zone: 8
+    piece: Entrée
+    surface_m2: null
+    marque: null
+    modele: null
+    puissance_w: null
+    technologie: null
+    ordres: null
+    thermostat: null
+    phase: L1
+    fenetre_capteur_prevu: false

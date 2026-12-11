@@ -1,0 +1,56 @@
+# Capteur de pièce DIY alimenté en USB : ESP32-C3 + SHT40, qui sert aussi de proxy BLE.
+# Placer le SHT40 au bout d'une nappe de 5-10 cm, hors du boîtier ESP (auto-échauffement).
+# Support imprimé en 3D : hardware/impression-3d/support-capteur.scad
+
+substitutions:
+  name: capteur-bureau
+  friendly_name: "Capteur Bureau"
+  piece: "Bureau"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_iot_ssid
+  password: !secret wifi_iot_password
+
+logger:
+  level: WARN
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption:
+      key: !secret ota_encryption_key
+
+i2c:
+  sda: GPIO8
+  scl: GPIO9
+
+sensor:
+  - platform: sht4x
+    update_interval: 30s
+    temperature:
+      name: "Température ${piece}"
+      filters:
+        - offset: 0.0          # correction après comparaison à un thermomètre de référence
+        - sliding_window_moving_average: { window_size: 4, send_every: 2 }
+    humidity:
+      name: "Humidité ${piece}"
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: false
+
+bluetooth_proxy:
+  active: false

@@ -1,0 +1,168 @@
+# =============================================================================
+# Passerelle téléinformation Linky (TIC) : composant officiel `teleinfo` d'ESPHome
+# Doc : https://esphome.io/components/sensor/teleinfo/
+#
+# Câblage : bornes I1/I2 du Linky → câble paire torsadée écrantée 0,5 mm (armé si enterré,
+# 500 m max selon Enedis) → interface opto (SFH620A ou module « PiTInfo »/Denky D4)
+# → RX de l'ESP32. La borne A (alimentation TIC) n'est pas utilisée ici.
+#
+# Mode STANDARD (9600 bauds) recommandé : le demander au fournisseur.
+# En mode HISTORIQUE : baud_rate 1200, historical_mode: true, étiquettes PAPP/HCHC/HCHP/PTEC.
+# =============================================================================
+
+substitutions:
+  name: linky-tic
+  friendly_name: "Linky"
+  tic_rx_pin: GPIO36        # entrée seule, adapter à la carte
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-poe-iso      # ou esp32dev + wifi
+  framework:
+    type: esp-idf
+
+ethernet:
+  type: LAN8720
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:
+    pin: GPIO17
+    mode: CLK_OUT
+  phy_addr: 0
+  power_pin: GPIO12
+
+logger:
+  level: INFO
+  baud_rate: 0              # libère l'UART0
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    encryption:
+      key: !secret ota_encryption_key
+
+uart:
+  id: uart_tic
+  rx_pin: ${tic_rx_pin}
+  baud_rate: 9600
+  parity: EVEN
+  data_bits: 7
+  stop_bits: 1
+
+teleinfo:
+  id: tic
+  update_interval: 5s
+  historical_mode: false
+
+sensor:
+  # Puissance apparente soutirée (VA). Proche des W pour une maison chauffée à l'effet Joule.
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "SINSTS"
+    name: "Puissance apparente"
+    id: linky_sinsts
+    unit_of_measurement: "VA"
+    device_class: apparent_power
+    state_class: measurement
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "SMAXSN"
+    name: "Puissance max du jour"
+    unit_of_measurement: "VA"
+    device_class: apparent_power
+    state_class: measurement
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "IRMS1"
+    name: "Courant"
+    unit_of_measurement: "A"
+    device_class: current
+    state_class: measurement
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "URMS1"
+    name: "Tension"
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "PREF"
+    name: "Puissance souscrite"
+    unit_of_measurement: "kVA"
+  # Index (Wh → kWh). EAST = total, EASF01..10 = index par période tarifaire du fournisseur.
+  # Base : EASF01. HP/HC : EASF01 = HC, EASF02 = HP (à vérifier selon le fournisseur).
+  # Tempo : EASF01..06 = HC bleu, HP bleu, HC blanc, HP blanc, HC rouge, HP rouge.
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "EAST"
+    name: "Index total"
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 3
+    filters: [multiply: 0.001]
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "EASF01"
+    name: "Index F01"
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 3
+    filters: [multiply: 0.001]
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "EASF02"
+    name: "Index F02"
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 3
+    filters: [multiply: 0.001]
+  # Tempo : décommenter EASF03..06
+
+text_sensor:
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "LTARF"
+    name: "Période tarifaire"
+    id: linky_ltarf
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "NGTF"
+    name: "Option tarifaire"
+  - platform: teleinfo
+    teleinfo_id: tic
+    tag_name: "STGE"
+    id: linky_stge
+    name: "Registre de statut"
+    entity_category: diagnostic
+  # Couleurs Tempo décodées depuis STGE (bits 24-25 = jour, 26-27 = lendemain :
+  # 0 = inconnue, 1 = bleu, 2 = blanc, 3 = rouge). À VÉRIFIER avec la spécification
+  # Enedis-NOI-CPT_54E avant de s'y fier pour du délestage.
+  - platform: template
+    name: "Tempo couleur du jour"
+    id: tempo_today
+    update_interval: 60s
+    lambda: |-
+      if (!id(linky_stge).has_state() || id(linky_stge).state.empty()) return {};
+      uint32_t v = strtoul(id(linky_stge).state.c_str(), nullptr, 16);
+      static const char *C[4] = {"Inconnue", "Bleu", "Blanc", "Rouge"};
+      return std::string(C[(v >> 24) & 0x3]);
+  - platform: template
+    name: "Tempo couleur demain"
+    id: tempo_tomorrow
+    update_interval: 60s
+    lambda: |-
+      if (!id(linky_stge).has_state() || id(linky_stge).state.empty()) return {};
+      uint32_t v = strtoul(id(linky_stge).state.c_str(), nullptr, 16);
+      static const char *C[4] = {"Inconnue", "Bleu", "Blanc", "Rouge"};
+      return std::string(C[(v >> 26) & 0x3]);

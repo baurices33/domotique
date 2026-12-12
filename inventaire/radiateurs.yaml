@@ -65,13 +65,15 @@ zones:
     fenetre_capteur_prevu: false
   - zone: 6
     piece: Bureau
+    # Pas encore de radiateur : zone réservée sur ESP-Pilot-8 pour un futur équipement.
+    radiateur_installe: false
     surface_m2: null
-    marque: null
-    modele: null
-    puissance_w: null
-    technologie: null
-    ordres: null
-    thermostat: null
+    marque: aucun
+    modele: aucun
+    puissance_w: 0
+    technologie: aucun
+    ordres: sans_objet
+    thermostat: aucun
     phase: L1
     fenetre_capteur_prevu: false
   - zone: 7
